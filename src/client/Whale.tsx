@@ -6,7 +6,7 @@
  * timeout. The dragged anchor and the context-severity curve parameters are
  * the only persisted state, both read/written through the settings scope.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
@@ -14,6 +14,11 @@ import type { SessionProjectionMap, SettingsScope } from '@deepseek-ai/dsh-clien
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-session-stats/client'
 import type { ContextPressureProjection, TokenUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
+import {
+  ACCOUNT_UNAVAILABLE_MESSAGE,
+  createDeepSeekAccountStore,
+  type DeepSeekAccountSnapshot,
+} from './account.ts'
 import css from './Whale.module.css'
 import {
   DEFAULT_CONTEXT_ALERT_THRESHOLD, DEFAULT_SEVERITY_HALF_LIFE, DEFAULT_THRESHOLD_SEVERITY,
@@ -63,9 +68,16 @@ interface StatChip {
 /** Both side-rail chip columns (primary tier plus hover-only extras). */
 interface WhaleStats {
   left: StatChip[]
-  right: StatChip[]
   /** Context-occupancy bar (always visible; 0% until pressure and capacity are both known). */
   context: { percent: number }
+}
+
+export type AccountStatState = 'available' | 'depleted' | 'unavailable' | 'loading'
+
+export interface AccountStatChip {
+  label: string
+  value: string
+  state: AccountStatState
 }
 
 /** Compact token count: 517 / 12.2K / 1.2M (one decimal under three digits). */
@@ -128,14 +140,14 @@ function severityColor(severity: number): string {
 }
 
 /**
- * Build the left/right stat columns from the current session's projection
+ * Build the left session stat column from the current session's projection
  * baseline. The four collapsed tier chips — steps, context, cache-hit rate and
  * output tokens — are always rendered, falling back to 0 while their
  * projection is still unset. Secondary chips are the hover-only extras.
  * Returns null while the session has no projection baseline.
  * @param p - the current session's projection values (absent when no session).
  */
-function deriveStats(p: Readonly<Partial<SessionProjectionMap>> | undefined): WhaleStats | null {
+export function deriveSessionStats(p: Readonly<Partial<SessionProjectionMap>> | undefined): WhaleStats | null {
   if (p === undefined) return null
   const stats = p.sessionStats
   const usage = p.tokenUsage
@@ -144,27 +156,72 @@ function deriveStats(p: Readonly<Partial<SessionProjectionMap>> | undefined): Wh
 
   const left: StatChip[] = [
     { label: '步骤', value: String(stats?.steps ?? 0), secondary: false },
-  ]
-  const right: StatChip[] = [
     { label: '缓存命中率', value: `${hit}%`, secondary: false },
     { label: '输出', value: formatTokens(usage?.outputTokens ?? 0), secondary: false },
   ]
   if (stats !== undefined) {
     left.push({ label: '轮次', value: String(stats.turns), secondary: true })
     left.push({ label: '模型', value: formatDuration(stats.llmMs), secondary: true })
-    right.push({ label: '工具', value: formatDuration(stats.toolMs), secondary: true })
+    left.push({ label: '工具', value: formatDuration(stats.toolMs), secondary: true })
     if (stats.ttftSteps > 0) {
-      right.push({ label: '首字', value: formatDuration(stats.ttftMs / stats.ttftSteps), secondary: true })
+      left.push({ label: '首字', value: formatDuration(stats.ttftMs / stats.ttftSteps), secondary: true })
     }
   }
 
-  return { left, right, context: { percent: occupancy } }
+  return { left, context: { percent: occupancy } }
+}
+
+function currencyPrefix(currency: 'CNY' | 'USD'): string {
+  return currency === 'CNY' ? '¥' : '$'
+}
+
+function accountState(isAvailable: boolean): AccountStatState {
+  return isAvailable ? 'available' : 'depleted'
+}
+
+/** Build the always-visible account rail from the browser snapshot. */
+export function deriveAccountStats(snapshot: DeepSeekAccountSnapshot): AccountStatChip[] {
+  if (snapshot.status === 'loading') {
+    return [{ label: '账户', value: '账户信息加载中…', state: 'loading' }]
+  }
+  if (snapshot.status === 'unavailable') {
+    return [{ label: '账户', value: ACCOUNT_UNAVAILABLE_MESSAGE, state: 'unavailable' }]
+  }
+  const state = accountState(snapshot.isAvailable)
+  const multiCurrency = snapshot.balances.length > 1
+  const rows: AccountStatChip[] = [
+    { label: '状态', value: snapshot.isAvailable ? '可用' : '余额不足', state },
+  ]
+  for (const balance of snapshot.balances) {
+    const prefix = multiCurrency ? `${balance.currency} ` : ''
+    const symbol = currencyPrefix(balance.currency)
+    rows.push({ label: `${prefix}总余额`, value: `${symbol}${balance.totalBalance}`, state })
+    rows.push({ label: `${prefix}充值余额`, value: `${symbol}${balance.toppedUpBalance}`, state })
+    rows.push({ label: `${prefix}赠金余额`, value: `${symbol}${balance.grantedBalance}`, state })
+  }
+  return rows
 }
 
 /** Render one text chip (label + value). */
 function StatChipView({ chip }: { chip: StatChip }) {
   return (
     <span className={clsx(css.chip, chip.secondary && css.chipSecondary)}>
+      <span className={css.chipLabel}>{chip.label}</span>
+      <span className={css.chipValue}>{chip.value}</span>
+    </span>
+  )
+}
+
+function AccountStatChipView({ chip }: { chip: AccountStatChip }) {
+  return (
+    <span className={clsx(
+      css.chip,
+      css.accountChip,
+      chip.state === 'available' && css.accountAvailable,
+      chip.state === 'depleted' && css.accountDepleted,
+      chip.state === 'unavailable' && css.accountUnavailable,
+      chip.state === 'loading' && css.accountLoading,
+    )}>
       <span className={css.chipLabel}>{chip.label}</span>
       <span className={css.chipValue}>{chip.value}</span>
     </span>
@@ -221,6 +278,13 @@ export function Whale({ useSessions, newSession, settings }: WhaleProps) {
   const alertThreshold = prefs?.contextAlertThreshold ?? DEFAULT_CONTEXT_ALERT_THRESHOLD
   const thresholdSeverity = prefs?.thresholdSeverity ?? DEFAULT_THRESHOLD_SEVERITY
   const severityHalfLife = prefs?.severityHalfLife ?? DEFAULT_SEVERITY_HALF_LIFE
+  const accountStore = useMemo(() => createDeepSeekAccountStore(), [])
+  const accountSnapshot = useSyncExternalStore(
+    accountStore.subscribe,
+    accountStore.getSnapshot,
+    accountStore.getSnapshot,
+  )
+  useEffect(() => () => { accountStore.dispose() }, [accountStore])
 
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
@@ -342,7 +406,8 @@ export function Whale({ useSessions, newSession, settings }: WhaleProps) {
   const style: CSSProperties | undefined = pos === null
     ? undefined
     : { left: `${pos.x}px`, top: `${pos.y}px` }
-  const stats = deriveStats(projections)
+  const stats = deriveSessionStats(projections)
+  const accountStats = deriveAccountStats(accountSnapshot)
 
   return createPortal(
     <div
@@ -362,32 +427,32 @@ export function Whale({ useSessions, newSession, settings }: WhaleProps) {
           {cwd !== undefined && <div className={css.cwd} title={cwd}>{cwd}</div>}
         </div>
       )}
-      {stats !== null && (
-        <div className={css.statsRail}>
-          <div className={css.statsLeft}>
-            {stats.left.filter(chip => !chip.secondary).map(chip => (
-              <StatChipView key={chip.label} chip={chip} />
-            ))}
+      <div className={css.statsRail}>
+        <div className={css.statsLeft}>
+          {stats !== null && stats.left.filter(chip => !chip.secondary).slice(0, 1).map(chip => (
+            <StatChipView key={chip.label} chip={chip} />
+          ))}
+          {stats !== null && (
             <ContextPill
               percent={stats.context.percent}
               threshold={alertThreshold}
               thresholdSeverity={thresholdSeverity}
               halfLife={severityHalfLife}
             />
-            {stats.left.filter(chip => chip.secondary).map(chip => (
-              <StatChipView key={chip.label} chip={chip} />
-            ))}
-          </div>
-          <div className={css.statsRight}>
-            {stats.right.filter(chip => !chip.secondary).map(chip => (
-              <StatChipView key={chip.label} chip={chip} />
-            ))}
-            {stats.right.filter(chip => chip.secondary).map(chip => (
-              <StatChipView key={chip.label} chip={chip} />
-            ))}
-          </div>
+          )}
+          {stats !== null && stats.left.filter(chip => !chip.secondary).slice(1).map(chip => (
+            <StatChipView key={chip.label} chip={chip} />
+          ))}
+          {stats !== null && stats.left.filter(chip => chip.secondary).map(chip => (
+            <StatChipView key={chip.label} chip={chip} />
+          ))}
         </div>
-      )}
+        <div className={css.statsRight} aria-live="polite">
+          {accountStats.map((chip, index) => (
+            <AccountStatChipView key={`${chip.label}-${index}`} chip={chip} />
+          ))}
+        </div>
+      </div>
       <div className={css.controls} onPointerDown={(e) => { e.stopPropagation() }}>
         <button type="button" className={css.btn} aria-label="New session" title="New session" onClick={newSession}>
           ➕
