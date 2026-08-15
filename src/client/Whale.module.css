@@ -14,7 +14,7 @@
 
 .sprite {
   position: relative;
-  top: -28px;
+  top: -20px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -119,7 +119,7 @@
 
 .statsRail {
   position: absolute;
-  top: 0;
+  top: -12px;
   left: 50%;
   transform: translate(-50%, 0);
   /* Equal outer tracks keep the 84px whale slot exactly centered even when
