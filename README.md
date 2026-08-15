@@ -6,15 +6,27 @@ idle and spouts (🐳) while the agent runs, shows a persistent speech bubble
 with the current session title and its working directory, and exposes hover
 controls for New Session and Hide.
 
-Flanking the whale are two chip columns fed by the host's session projections:
-the always-visible tier shows steps, a context-occupancy pill whose color
-encodes severity non-linearly (soft azure, matching the whale's blue, below a
-40% alert threshold, then rapidly toward red), cache-hit rate, and output
-tokens — each falling back to 0 until its projection reports a value — while
-hovering reveals turns, model/tool wall time, and average
-first-token latency. All figures are read-only presentation over the
-`sessionStats` / `tokenUsage` / `contextPressure` projections — the whale
-reaches no model request or session log.
+Flanking the whale are two chip columns. The left column is fed by the current
+session's projections: its four always-visible rows show steps, a
+context-occupancy pill whose color encodes severity non-linearly (soft azure,
+matching the whale's blue, below a 40% alert threshold, then rapidly toward
+red), cache-hit rate, and output tokens — each falling back to 0 until its
+projection reports a value. Hovering the whale appends turns, model/tool wall
+time, and average first-token latency below those four rows.
+
+The right column is an always-visible DeepSeek account rail. It shows account
+availability, total balance, topped-up balance, and granted balance. Account
+values are fetched by the Host half from the official DeepSeek balance API
+using the `DEEPSEEK_API_KEY` environment variable; the key never enters the
+browser bundle or the client request. The browser refreshes the snapshot when
+mounted and every 60 seconds while visible, pauses in a hidden tab, and
+refreshes when the tab becomes visible again.
+
+DeepSeek's public API currently exposes balance details but not account-wide
+historical cost or token totals. The whale therefore does not invent “used
+amount” or “used tokens” values. A missing key, failed request, invalid
+response, or unavailable route displays only the gentle `账户信息暂不可用`
+message and clears any stale amount.
 
 ## Install
 
@@ -45,14 +57,18 @@ example block in that file documents the configurable keys:
 The dragged position is written back on drag release; double-clicking the whale
 resets it to the anchored corner (clearing both position fields).
 
-## Model Experience
+## Account API and Model Experience
 
-None. The whale is a decorative browser overlay; nothing here reaches a model
-request or the session log.
+The Host registers a same-origin, read-only `GET /whale/api/account` route.
+It returns normalized balance snapshots with `cache-control: no-store`; all
+upstream errors are collapsed to the unavailable state. This request does not
+reach a model or write to the session log.
 
 ## Build
 
 ```sh
 pnpm install
+pnpm test
+pnpm typecheck
 pnpm build   # tsc -p tsconfig.build.json && tsdown
 ```
