@@ -64,8 +64,8 @@ interface StatChip {
 interface WhaleStats {
   left: StatChip[]
   right: StatChip[]
-  /** Context-occupancy bar (always visible); null until pressure and capacity are both known. */
-  context: { percent: number } | null
+  /** Context-occupancy bar (always visible; 0% until pressure and capacity are both known). */
+  context: { percent: number }
 }
 
 /** Compact token count: 517 / 12.2K / 1.2M (one decimal under three digits). */
@@ -84,11 +84,12 @@ function formatDuration(ms: number): string {
   return `${Math.floor(whole / 60)}m${whole % 60}s`
 }
 
-/** Cache-hit share of the three disjoint prompt-side billing buckets; null while unbilled. */
-function cacheHitPercent(usage: TokenUsageProjection): number | null {
+/** Cache-hit share of the three disjoint prompt-side billing buckets; 0 while unbilled. */
+function cacheHitPercent(usage: TokenUsageProjection | undefined): number {
+  if (usage === undefined) return 0
   const denominator = usage.uncachedInputTokens + usage.cacheReadTokens + usage.cacheWriteTokens
   return denominator === 0
-    ? null
+    ? 0
     : Math.round(usage.cacheReadTokens / denominator * 100)
 }
 
@@ -128,28 +129,26 @@ function severityColor(severity: number): string {
 
 /**
  * Build the left/right stat columns from the current session's projection
- * baseline. Primary chips are always visible; secondary chips are the
- * hover-only extras. Returns null while the session has no projection baseline.
+ * baseline. The four collapsed tier chips — steps, context, cache-hit rate and
+ * output tokens — are always rendered, falling back to 0 while their
+ * projection is still unset. Secondary chips are the hover-only extras.
+ * Returns null while the session has no projection baseline.
  * @param p - the current session's projection values (absent when no session).
  */
 function deriveStats(p: Readonly<Partial<SessionProjectionMap>> | undefined): WhaleStats | null {
   if (p === undefined) return null
   const stats = p.sessionStats
   const usage = p.tokenUsage
-  const occupancy = contextOccupancy(p.contextPressure)
-  const hit = usage === undefined ? null : cacheHitPercent(usage)
+  const occupancy = contextOccupancy(p.contextPressure) ?? 0
+  const hit = cacheHitPercent(usage)
 
-  const left: StatChip[] = []
-  const right: StatChip[] = []
-  if (stats !== undefined) {
-    left.push({ label: '步骤', value: String(stats.steps), secondary: false })
-  }
-  if (hit !== null) {
-    right.push({ label: '缓存', value: `${hit}%`, secondary: false })
-  }
-  if (usage !== undefined) {
-    right.push({ label: '输出', value: formatTokens(usage.outputTokens), secondary: false })
-  }
+  const left: StatChip[] = [
+    { label: '步骤', value: String(stats?.steps ?? 0), secondary: false },
+  ]
+  const right: StatChip[] = [
+    { label: '缓存命中率', value: `${hit}%`, secondary: false },
+    { label: '输出', value: formatTokens(usage?.outputTokens ?? 0), secondary: false },
+  ]
   if (stats !== undefined) {
     left.push({ label: '轮次', value: String(stats.turns), secondary: true })
     left.push({ label: '模型', value: formatDuration(stats.llmMs), secondary: true })
@@ -159,8 +158,7 @@ function deriveStats(p: Readonly<Partial<SessionProjectionMap>> | undefined): Wh
     }
   }
 
-  if (left.length === 0 && right.length === 0 && occupancy === null) return null
-  return { left, right, context: occupancy === null ? null : { percent: occupancy } }
+  return { left, right, context: { percent: occupancy } }
 }
 
 /** Render one text chip (label + value). */
@@ -365,19 +363,17 @@ export function Whale({ useSessions, newSession, settings }: WhaleProps) {
         </div>
       )}
       {stats !== null && (
-        <>
+        <div className={css.statsRail}>
           <div className={css.statsLeft}>
             {stats.left.filter(chip => !chip.secondary).map(chip => (
               <StatChipView key={chip.label} chip={chip} />
             ))}
-            {stats.context !== null && (
-              <ContextPill
-                percent={stats.context.percent}
-                threshold={alertThreshold}
-                thresholdSeverity={thresholdSeverity}
-                halfLife={severityHalfLife}
-              />
-            )}
+            <ContextPill
+              percent={stats.context.percent}
+              threshold={alertThreshold}
+              thresholdSeverity={thresholdSeverity}
+              halfLife={severityHalfLife}
+            />
             {stats.left.filter(chip => chip.secondary).map(chip => (
               <StatChipView key={chip.label} chip={chip} />
             ))}
@@ -390,7 +386,7 @@ export function Whale({ useSessions, newSession, settings }: WhaleProps) {
               <StatChipView key={chip.label} chip={chip} />
             ))}
           </div>
-        </>
+        </div>
       )}
       <div className={css.controls} onPointerDown={(e) => { e.stopPropagation() }}>
         <button type="button" className={css.btn} aria-label="New session" title="New session" onClick={newSession}>
