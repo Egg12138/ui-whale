@@ -21,6 +21,7 @@ import type { SessionStatsProjection } from '@deepseek-ai/dsh-session-stats/clie
 import type { ContextPressureProjection, TokenUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
 import {
   ACCOUNT_UNAVAILABLE_MESSAGE,
+  OFFICIAL_USAGE_URL,
   createDeepSeekAccountStore,
   type DeepSeekAccountSnapshot,
 } from './account.ts'
@@ -263,6 +264,27 @@ function ContextPill({ percent, threshold, thresholdSeverity, halfLife }: {
 }
 
 /**
+ * Hover-only entry to the official Platform usage page. The account API does
+ * not expose account-wide historical token totals or spend, so this is a
+ * navigation entry rather than derived or estimated figures.
+ */
+export function UsageEntry() {
+  return (
+    <a
+      className={css.usageLink}
+      href={OFFICIAL_USAGE_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      onPointerDown={(e) => { e.stopPropagation() }}
+      onDoubleClick={(e) => { e.stopPropagation() }}
+    >
+      <span>累计用量 / 累计花费</span>
+      <span className={css.usageArrow} aria-hidden="true">↗</span>
+    </a>
+  )
+}
+
+/**
  * Render the draggable whale. Position is persisted through the Host-backed
  * Config form (falling back to the anchored corner on first load); `running`
  * drives the active/idle pose.
@@ -456,6 +478,7 @@ export function Whale({ useSessions, newSession, loadAccount, savePosition, rese
           {accountStats.map((chip, index) => (
             <AccountStatChipView key={`${chip.label}-${index}`} chip={chip} />
           ))}
+          <UsageEntry />
         </div>
       </div>
       <div className={css.controls} data-window-drag-exclude="" onPointerDown={(e) => { e.stopPropagation() }}>

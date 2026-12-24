@@ -1,6 +1,6 @@
 {
   "name": "dsh-ui-whale",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "DSH web plugin: a draggable floating whale frame overlay with a session-title speech bubble, projection-backed session stats, and durable user-settings preferences",
   "type": "module",
   "license": "MIT",

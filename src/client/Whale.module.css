@@ -201,6 +201,39 @@
   color: var(--dsw-alias-label-secondary, rgba(0, 0, 0, 0.55));
 }
 
+.usageLink {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  pointer-events: auto;
+  text-decoration: none;
+  background: var(--dsw-alias-bg-overlay, #fff);
+  color: var(--dsw-alias-label-primary, #111);
+  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.1));
+  border-radius: 10px;
+  padding: 3px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+
+.hover .usageLink {
+  display: inline-flex;
+}
+
+.usageLink:hover {
+  background: var(--dsw-alias-button-floating-hover, #f2f3f5);
+}
+
+.usageArrow {
+  color: var(--dsw-alias-label-secondary, rgba(0, 0, 0, 0.55));
+  font-size: 10px;
+  font-weight: 400;
+}
+
 .chipSecondary {
   display: none;
   opacity: 0;

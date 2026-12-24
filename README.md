@@ -20,7 +20,10 @@ uses the signed-in DSH account's official wallet balance through the current
 `remote.account.getBalance` service, so it works with the desktop account
 login without an API key in the environment. The Host normalizes refreshed and
 granted wallets into the same total/recharge/grant view. No credential enters
-the browser bundle or this client request.
+the browser bundle or this client request. Hovering the whale also expands a
+right-rail entry labelled `累计用量 / 累计花费`; clicking it opens DeepSeek's
+official Platform usage page (`https://platform.deepseek.com/usage`) in a new
+tab.
 
 When the direct account Remote call is unavailable, the rail falls back to its
 authenticated same-origin Host route. That route also asks the official
@@ -31,15 +34,16 @@ enters the browser bundle or the client request. The browser refreshes the
 snapshot when mounted and every 60 seconds while visible, pauses in a hidden
 tab, and refreshes when the tab becomes visible again.
 
-DeepSeek's public API currently exposes balance details but not account-wide
-historical cost or token totals. The whale therefore does not invent “used
-amount” or “used tokens” values. A missing key, failed request, invalid
-response, or unavailable route displays only the gentle `账户信息暂不可用`
-message and clears any stale amount.
+DeepSeek's public and DSH account APIs currently expose balance details but not
+account-wide historical cost or token totals. The whale therefore does not
+invent “used amount” or “used tokens” values: the hover entry is a link to the
+official usage page, not a locally estimated total. A missing key, failed
+request, invalid response, or unavailable route displays only the gentle
+`账户信息暂不可用` message and clears any stale amount.
 
 ## Compatibility
 
-Version 0.2.1 targets DeepSeek Harness `0.3.0-rc.5` (`engines.dsh:
+Version 0.2.2 targets DeepSeek Harness `0.3.0-rc.5` (`engines.dsh:
 ^0.3.0-rc.5`). It uses the current Client service APIs — `useSessions` over the
 Session Controller catalog, `uiWorkspace.startSession`, `configForms`, and
 `shell.overlay` — on the React 19 client runtime. The browser bundle is emitted

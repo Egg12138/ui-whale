@@ -23,6 +23,8 @@ export {
 
 export const ACCOUNT_ROUTE = '/whale/api/account'
 export const ACCOUNT_UNAVAILABLE_MESSAGE = '账户信息暂不可用'
+/** Official DeepSeek Platform usage page; historical aggregates are not exposed as an account API. */
+export const OFFICIAL_USAGE_URL = 'https://platform.deepseek.com/usage'
 
 export interface DeepSeekAccountUnavailable {
   status: 'unavailable'

@@ -21,4 +21,9 @@ describe('whale stats rail layout', () => {
   it('keeps the default anchored position clear of the left stats rail', () => {
     expect(css).toMatch(/\.anchored\s*\{[^}]*left:\s*232px;/)
   })
+
+  it('reveals the usage entry on the right rail only while hovering', () => {
+    expect(css).toMatch(/\.usageLink\s*\{[^}]*display:\s*none;[^}]*pointer-events:\s*auto;/)
+    expect(css).toMatch(/\.hover \.usageLink\s*\{[^}]*display:\s*inline-flex;/)
+  })
 })
