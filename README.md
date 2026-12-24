@@ -15,12 +15,21 @@ projection reports a value. Hovering the whale appends turns, model/tool wall
 time, and average first-token latency below those four rows.
 
 The right column is an always-visible DeepSeek account rail. It shows account
-availability, total balance, topped-up balance, and granted balance. Account
-values are fetched by the Host half from the official DeepSeek balance API
-using the `DEEPSEEK_API_KEY` environment variable; the key never enters the
-browser bundle or the client request. The browser refreshes the snapshot when
-mounted and every 60 seconds while visible, pauses in a hidden tab, and
-refreshes when the tab becomes visible again.
+availability, total balance, topped-up balance, and granted balance. It first
+uses the signed-in DSH account's official wallet balance through the current
+`remote.account.getBalance` service, so it works with the desktop account
+login without an API key in the environment. The Host normalizes refreshed and
+granted wallets into the same total/recharge/grant view. No credential enters
+the browser bundle or this client request.
+
+When the direct account Remote call is unavailable, the rail falls back to its
+authenticated same-origin Host route. That route also asks the official
+signed-in account service first, then uses the legacy API-key path when no DSH
+account is signed in: it reads `DEEPSEEK_API_KEY` from the Host environment and
+calls the official `/user/balance` endpoint. Neither key nor account token ever
+enters the browser bundle or the client request. The browser refreshes the
+snapshot when mounted and every 60 seconds while visible, pauses in a hidden
+tab, and refreshes when the tab becomes visible again.
 
 DeepSeek's public API currently exposes balance details but not account-wide
 historical cost or token totals. The whale therefore does not invent “used
@@ -30,7 +39,7 @@ message and clears any stale amount.
 
 ## Compatibility
 
-Version 0.2.0 targets DeepSeek Harness `0.3.0-rc.5` (`engines.dsh:
+Version 0.2.1 targets DeepSeek Harness `0.3.0-rc.5` (`engines.dsh:
 ^0.3.0-rc.5`). It uses the current Client service APIs — `useSessions` over the
 Session Controller catalog, `uiWorkspace.startSession`, `configForms`, and
 `shell.overlay` — on the React 19 client runtime. The browser bundle is emitted
@@ -79,12 +88,17 @@ entry's Config; otherwise the schema defaults above apply.
 
 ## Account API and Model Experience
 
-The Host registers a same-origin, read-only `GET /whale/api/account` route. In
-DSH 0.3 WebServer routes require an authenticated Peer by default; this route
-keeps that policy explicit (`auth: 'required'`). It returns normalized balance
+For the signed-in DSH account the Client calls
+`remote.account.getBalance(metadata)` without sending any credential; the Host
+account service owns the credential and Platform wallet projection. The
+same-origin, read-only Host route `GET /whale/api/account` mirrors that read for
+fallback and then uses the API-key balance path when needed. In DSH 0.3
+WebServer routes require an authenticated Peer by default; this route keeps
+that policy explicit (`auth: 'required'`). It returns normalized balance
 snapshots with `cache-control: no-store`; all upstream errors are collapsed to
-the unavailable state. This request does not reach a model or write to the
-session log and never returns the API key or upstream error details.
+the unavailable state. Neither path reaches a model or writes to the session
+log, and neither returns the API key, account token, or upstream error details
+to the page.
 
 ## Display metadata
 

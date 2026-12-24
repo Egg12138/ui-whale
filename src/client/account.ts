@@ -1,23 +1,28 @@
 /** Browser-side account snapshot store; the API key never enters this module. */
 
+import {
+  addDecimalStrings,
+  normalizeOfficialAccountBalance,
+  type AccountBalance,
+  type AccountCurrency,
+  type DeepSeekAccountAvailable,
+  type OfficialAccountBalance,
+  type OfficialAccountClientMetadata,
+} from '../account-wallet.ts'
+
+export {
+  addDecimalStrings,
+  normalizeOfficialAccountBalance,
+  type AccountBalance,
+  type AccountCurrency,
+  type DeepSeekAccountAvailable,
+  type OfficialAccountBalance,
+  type OfficialAccountClientMetadata,
+  type OfficialAccountWallet,
+} from '../account-wallet.ts'
+
 export const ACCOUNT_ROUTE = '/whale/api/account'
 export const ACCOUNT_UNAVAILABLE_MESSAGE = '账户信息暂不可用'
-
-export type AccountCurrency = 'CNY' | 'USD'
-
-export interface AccountBalance {
-  currency: AccountCurrency
-  totalBalance: string
-  grantedBalance: string
-  toppedUpBalance: string
-}
-
-export interface DeepSeekAccountAvailable {
-  status: 'ok'
-  isAvailable: boolean
-  balances: readonly AccountBalance[]
-  fetchedAt: number
-}
 
 export interface DeepSeekAccountUnavailable {
   status: 'unavailable'
@@ -50,6 +55,23 @@ export interface DeepSeekAccountStoreOptions {
   fetchImpl?: typeof fetch
   visibility?: DeepSeekAccountVisibility
   intervalMs?: number
+  /** Authoritative snapshot source. When absent the store polls the legacy Host route. */
+  load?: () => Promise<DeepSeekAccountSnapshot>
+}
+
+/** Structural face of the generated `remote.account` namespace. */
+export interface OfficialAccountRemote {
+  getBalance(client: OfficialAccountClientMetadata): Promise<
+    | { ok: true; value: OfficialAccountBalance | null }
+    | { ok: false; error?: unknown }
+  >
+}
+
+export interface DshAccountLoaderOptions {
+  getAccountRemote: () => OfficialAccountRemote | undefined
+  metadata: () => OfficialAccountClientMetadata
+  fetchImpl?: typeof fetch
+  now?: () => number
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -90,6 +112,65 @@ function parseSnapshot(value: unknown): DeepSeekAccountSnapshot | undefined {
   }
 }
 
+function unavailableSnapshot(): DeepSeekAccountUnavailable {
+  return { status: 'unavailable', message: ACCOUNT_UNAVAILABLE_MESSAGE }
+}
+
+/** Read and validate the Host account route; its query carries non-secret UI metadata only. */
+async function fetchLegacyAccount(
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+  metadata?: OfficialAccountClientMetadata,
+): Promise<DeepSeekAccountSnapshot> {
+  try {
+    const query = metadata === undefined
+      ? ''
+      : `?${new URLSearchParams({
+          version: metadata.version,
+          locale: metadata.locale,
+          tz: String(metadata.timezoneOffsetSeconds),
+        }).toString()}`
+    const response = await fetchImpl(`${ACCOUNT_ROUTE}${query}`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      cache: 'no-store',
+      ...(signal === undefined ? {} : { signal }),
+    })
+    if (!response.ok) return unavailableSnapshot()
+    const parsed = parseSnapshot(await response.json())
+    return parsed?.status === 'ok' || parsed?.status === 'unavailable' ? parsed : unavailableSnapshot()
+  } catch {
+    return unavailableSnapshot()
+  }
+}
+
+/**
+ * Prefer the official DSH signed-in account wallets; fall back to the Host's
+ * legacy API-key route when no account is signed in or the account Remote is
+ * unavailable. No credential ever enters this module.
+ */
+export function createDshAccountLoader(options: DshAccountLoaderOptions): () => Promise<DeepSeekAccountSnapshot> {
+  const fetchImpl = options.fetchImpl ?? fetch
+  const now = options.now ?? Date.now
+  return async () => {
+    let client: OfficialAccountClientMetadata | undefined
+    try {
+      client = options.metadata()
+      const remote = options.getAccountRemote()
+      if (remote !== undefined) {
+        const result = await remote.getBalance(client)
+        if (result.ok && result.value !== null && result.value.status === 'ready') {
+          const normalized = normalizeOfficialAccountBalance(result.value, now())
+          if (normalized !== undefined) return normalized
+        }
+      }
+    } catch {
+      // The Host route below remains a graceful fallback.
+    }
+    return await fetchLegacyAccount(fetchImpl, undefined, client)
+  }
+}
+
 function defaultVisibility(): DeepSeekAccountVisibility {
   return {
     get visibilityState(): 'visible' | 'hidden' {
@@ -106,6 +187,7 @@ function defaultVisibility(): DeepSeekAccountVisibility {
  */
 export function createDeepSeekAccountStore(options: DeepSeekAccountStoreOptions = {}): DeepSeekAccountStore {
   const fetchImpl = options.fetchImpl ?? fetch
+  const load = options.load
   const visibility = options.visibility ?? defaultVisibility()
   const intervalMs = options.intervalMs ?? 60_000
   const listeners = new Set<() => void>()
@@ -137,19 +219,14 @@ export function createDeepSeekAccountStore(options: DeepSeekAccountStoreOptions 
     controller = new AbortController()
     pending = (async () => {
       try {
-        const response = await fetchImpl(ACCOUNT_ROUTE, {
-          method: 'GET',
-          headers: { accept: 'application/json' },
-          cache: 'no-store',
-          signal: controller?.signal,
-        })
-        if (!response.ok) throw new Error(`account route returned ${response.status}`)
-        const parsed = parseSnapshot(await response.json())
-        snapshot = parsed?.status === 'ok' || parsed?.status === 'unavailable'
-          ? parsed
-          : { status: 'unavailable', message: ACCOUNT_UNAVAILABLE_MESSAGE }
+        if (load !== undefined) {
+          const loaded = await load()
+          snapshot = loaded.status === 'ok' || loaded.status === 'unavailable' ? loaded : unavailableSnapshot()
+        } else {
+          snapshot = await fetchLegacyAccount(fetchImpl, controller?.signal)
+        }
       } catch {
-        snapshot = { status: 'unavailable', message: ACCOUNT_UNAVAILABLE_MESSAGE }
+        snapshot = unavailableSnapshot()
       } finally {
         controller = undefined
         notify()

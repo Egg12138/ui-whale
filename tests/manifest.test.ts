@@ -16,6 +16,7 @@ describe('DSH 0.3 plugin manifest', () => {
     expect(pkg.dsh.client.platform).toBe('web')
     expect(pkg.dsh.client.immediately).toBe(true)
     expect(pkg.dsh.client.inject).toEqual(expect.arrayContaining([
+      '@deepseek-ai/dsh-api-remotes',
       '@deepseek-ai/dsh-client-ui-renderer',
       '@deepseek-ai/dsh-client-ui-layout',
       '@deepseek-ai/dsh-client-ui-session',

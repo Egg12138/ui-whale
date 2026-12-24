@@ -17,6 +17,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 // Type-only: pulls the ctx.uiWorkspace Context merge.
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import {
+  createDshAccountLoader,
+  type OfficialAccountRemote,
+} from './account.ts'
 import type { WhaleInjected } from './Whale.tsx'
 import { Whale } from './Whale.tsx'
 import { WHALE_SETTINGS_NAMESPACE, type WhaleSettings } from '../whale-settings.ts'
@@ -24,8 +28,16 @@ import { WHALE_SETTINGS_NAMESPACE, type WhaleSettings } from '../whale-settings.
 export type { WhaleInjected, WhaleProps } from './Whale.tsx'
 export type { WhaleSettings } from '../whale-settings.ts'
 
-/** Required Client services: the slot registry plus the Host-backed settings forms. */
-export const inject = ['slots', 'configForms']
+/**
+ * Required Client services: slots, Host-backed settings forms, and the
+ * generated account Remote used for the signed-in wallet balance. The legacy
+ * Host API-key route remains available as the loader's fallback when the
+ * account is signed out or its balance read fails.
+ */
+export const inject = ['slots', 'configForms', 'remote', 'remote.account']
+
+/** DSH client release identity carried by account Remote requests. */
+const DSH_CLIENT_VERSION = '0.3.0-rc.5'
 
 /**
  * Client plugin body: bind this entry's live Config form, then register the
@@ -38,6 +50,24 @@ export function apply(ctx: Context): void {
   // The value is both the legacy user-settings namespace and the profile entry
   // id inserted by cordis.patch.yml, which is exactly what configForms expects.
   const settings: ConfigForm<WhaleSettings> = ctx.configForms.get<WhaleSettings>(WHALE_SETTINGS_NAMESPACE)
+  const getAccountRemote = (): OfficialAccountRemote | undefined => {
+    const remote = (ctx as unknown as { remote?: { account?: unknown } }).remote
+    const candidate = remote?.account
+    return typeof candidate === 'object' && candidate !== null
+      && typeof (candidate as { getBalance?: unknown }).getBalance === 'function'
+      ? candidate as OfficialAccountRemote
+      : undefined
+  }
+  const loadAccount = createDshAccountLoader({
+    getAccountRemote,
+    metadata: () => ({
+      version: DSH_CLIENT_VERSION,
+      locale: typeof document === 'undefined'
+        ? 'en'
+        : document.documentElement.lang || (typeof navigator === 'undefined' ? 'en' : navigator.language) || 'en',
+      timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
+    }),
+  })
   const warnWriteFailure = (operation: string): void => {
     console.warn(`[dsh-ui-whale] ${operation} was not persisted`)
   }
@@ -47,6 +77,7 @@ export function apply(ctx: Context): void {
       id: 'floating-whale',
       inject: (): WhaleInjected => ({
         newSession: () => { ctx.get('uiWorkspace')?.startSession() },
+        loadAccount,
         savePosition: (left, top) => {
           void settings.mutate([
             { op: 'set', path: ['positionLeft'], value: left },

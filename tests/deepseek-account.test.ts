@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   DeepSeekAccountService,
   fetchDeepSeekAccount,
@@ -106,5 +106,46 @@ describe('DeepSeekAccountService', () => {
     now = 1200
     await service.getSnapshot()
     expect(calls).toBe(2)
+  })
+
+  it('prefers signed-in official DSH account wallets without calling the API-key endpoint', async () => {
+    const metadata = { version: '0.3.0-rc.5', locale: 'zh-CN', timezoneOffsetSeconds: 28800 }
+    const officialBalance = vi.fn(async () => ({
+      status: 'ready' as const,
+      value: [{ currency: 'CNY' as const, balance: '30.00' }],
+      bonusWallets: [{ currency: 'CNY' as const, balance: '12.18' }],
+    }))
+    let fetchCalls = 0
+    const service = new DeepSeekAccountService({
+      apiKey: 'secret',
+      officialBalance,
+      now: () => 1234,
+      fetchImpl: async () => { fetchCalls++; return response(validBody) },
+    })
+    await expect(service.getSnapshot(metadata)).resolves.toEqual({
+      status: 'ok',
+      isAvailable: true,
+      balances: [{ currency: 'CNY', totalBalance: '42.18', grantedBalance: '12.18', toppedUpBalance: '30.00' }],
+      fetchedAt: 1234,
+    })
+    expect(officialBalance).toHaveBeenCalledWith(metadata)
+    expect(fetchCalls).toBe(0)
+  })
+
+  it('falls back to the API-key balance when the official account is signed out or unavailable', async () => {
+    for (const officialBalance of [
+      vi.fn(async () => null),
+      vi.fn(async () => ({ status: 'failed' as const })),
+      vi.fn(async () => { throw new Error('account unavailable') }),
+    ]) {
+      const service = new DeepSeekAccountService({
+        apiKey: 'secret',
+        officialBalance,
+        fetchImpl: async () => response(validBody),
+        now: () => 1234,
+      })
+      await expect(service.getSnapshot()).resolves.toMatchObject({ status: 'ok', isAvailable: true })
+      expect(officialBalance).toHaveBeenCalledTimes(1)
+    }
   })
 })

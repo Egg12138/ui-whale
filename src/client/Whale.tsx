@@ -40,6 +40,8 @@ export interface WhaleProjectionValues {
 /** Registrant inject face: navigation/write callbacks plus the live Config form observable. */
 export interface WhaleInjected {
   newSession: () => void
+  /** Prefer the official DSH account wallets, falling back to the Host API-key route. */
+  loadAccount: () => Promise<DeepSeekAccountSnapshot>
   savePosition: (left: number, top: number) => void
   resetPosition: () => void
   hooks: {
@@ -268,7 +270,7 @@ function ContextPill({ percent, threshold, thresholdSeverity, halfLife }: {
  * action, position writers, and `useSettings` hook.
  * @returns the overlay element, or the reveal pill while hidden.
  */
-export function Whale({ useSessions, newSession, savePosition, resetPosition, useSettings }: WhaleProps) {
+export function Whale({ useSessions, newSession, loadAccount, savePosition, resetPosition, useSettings }: WhaleProps) {
   // The main Conversation's Session is the catalog row retained by `mainView`.
   // A root-scoped overlay reads the catalog through `useSessions`; its full
   // (including summary-excluded) projection values live in `projectionsBySession`.
@@ -284,7 +286,7 @@ export function Whale({ useSessions, newSession, savePosition, resetPosition, us
   const alertThreshold = prefs?.contextAlertThreshold ?? DEFAULT_CONTEXT_ALERT_THRESHOLD
   const thresholdSeverity = prefs?.thresholdSeverity ?? DEFAULT_THRESHOLD_SEVERITY
   const severityHalfLife = prefs?.severityHalfLife ?? DEFAULT_SEVERITY_HALF_LIFE
-  const accountStore = useMemo(() => createDeepSeekAccountStore(), [])
+  const accountStore = useMemo(() => createDeepSeekAccountStore({ load: loadAccount }), [loadAccount])
   const accountSnapshot = useSyncExternalStore(
     accountStore.subscribe,
     accountStore.getSnapshot,

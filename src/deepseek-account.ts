@@ -1,5 +1,11 @@
 /** Host-side DeepSeek account balance query and short-lived cache. */
 
+import {
+  normalizeOfficialAccountBalance,
+  type OfficialAccountBalance,
+  type OfficialAccountClientMetadata,
+} from './account-wallet.ts'
+
 export const DEEPSEEK_BALANCE_URL = 'https://api.deepseek.com/user/balance'
 export const DEEPSEEK_ACCOUNT_UNAVAILABLE_MESSAGE = '账户信息暂不可用'
 
@@ -36,11 +42,18 @@ export interface FetchDeepSeekAccountOptions {
 
 export interface DeepSeekAccountServiceOptions extends FetchDeepSeekAccountOptions {
   cacheTtlMs?: number
+  /** Signed-in DSH account wallet provider; preferred when it returns balances. */
+  officialBalance?: (client: OfficialAccountClientMetadata) => Promise<OfficialAccountBalance | null>
 }
 
 const DEFAULT_TIMEOUT_MS = 8_000
 const DEFAULT_CACHE_TTL_MS = 30_000
 const DECIMAL_PATTERN = /^-?\d+(?:\.\d+)?$/
+const DEFAULT_ACCOUNT_CLIENT: OfficialAccountClientMetadata = {
+  version: '0.3.0-rc.5',
+  locale: 'zh-CN',
+  timezoneOffsetSeconds: 0,
+}
 
 function unavailable(): DeepSeekAccountUnavailable {
   return { status: 'unavailable', message: DEEPSEEK_ACCOUNT_UNAVAILABLE_MESSAGE }
@@ -142,14 +155,30 @@ export class DeepSeekAccountService {
     this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
   }
 
-  getSnapshot(): Promise<DeepSeekAccountResult> {
+  getSnapshot(client: OfficialAccountClientMetadata = DEFAULT_ACCOUNT_CLIENT): Promise<DeepSeekAccountResult> {
     const now = this.now()
     if (this.cached !== undefined && this.cached.expiresAt > now) {
       return Promise.resolve(this.cached.value)
     }
     if (this.pending !== undefined) return this.pending
 
-    this.pending = fetchDeepSeekAccount({ ...this.options, now: this.now })
+    const request = (async (): Promise<DeepSeekAccountResult> => {
+      if (this.options.officialBalance !== undefined) {
+        try {
+          const details = await this.options.officialBalance(client)
+          if (details !== null) {
+            const normalized = normalizeOfficialAccountBalance(details, this.now())
+            if (normalized !== undefined) return normalized
+          }
+        } catch {
+          // Fall back to the API-key balance path below.
+        }
+      }
+      const { officialBalance: _officialBalance, ...fetchOptions } = this.options
+      return await fetchDeepSeekAccount({ ...fetchOptions, now: this.now })
+    })()
+
+    this.pending = request
       .then((result) => {
         if (result.status === 'ok') {
           this.cached = { value: result, expiresAt: this.now() + this.cacheTtlMs }

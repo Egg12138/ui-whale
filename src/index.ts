@@ -2,6 +2,10 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
+import type {
+  OfficialAccountBalance,
+  OfficialAccountClientMetadata,
+} from './account-wallet.ts'
 import {
   DEEPSEEK_ACCOUNT_UNAVAILABLE_MESSAGE,
   DeepSeekAccountService,
@@ -46,7 +50,29 @@ export interface WhaleWebServer {
 }
 
 interface AccountSnapshotService {
-  getSnapshot(): Promise<DeepSeekAccountResult>
+  getSnapshot(client?: OfficialAccountClientMetadata): Promise<DeepSeekAccountResult>
+}
+
+const DEFAULT_CLIENT_METADATA: OfficialAccountClientMetadata = {
+  version: '0.3.0-rc.5',
+  locale: 'zh-CN',
+  timezoneOffsetSeconds: 0,
+}
+
+function accountClientMetadata(req: IncomingMessage): OfficialAccountClientMetadata {
+  try {
+    const url = new URL(req.url ?? DEEPSEEK_ACCOUNT_ROUTE, 'http://whale.local')
+    const version = url.searchParams.get('version')
+    const locale = url.searchParams.get('locale')
+    const offset = Number(url.searchParams.get('tz'))
+    return {
+      version: version === null || version === '' ? DEFAULT_CLIENT_METADATA.version : version,
+      locale: locale === null || locale === '' ? DEFAULT_CLIENT_METADATA.locale : locale,
+      timezoneOffsetSeconds: Number.isFinite(offset) ? offset : DEFAULT_CLIENT_METADATA.timezoneOffsetSeconds,
+    }
+  } catch {
+    return DEFAULT_CLIENT_METADATA
+  }
 }
 
 function writeAccountJson(res: ServerResponse, status: number, value: DeepSeekAccountResult): void {
@@ -75,7 +101,7 @@ export function registerDeepSeekAccountRoute(
         return
       }
       try {
-        writeAccountJson(res, 200, await account.getSnapshot())
+        writeAccountJson(res, 200, await account.getSnapshot(accountClientMetadata(req)))
       } catch {
         // The service already collapses expected errors. Keep the route safe
         // even if a replacement implementation unexpectedly rejects.
@@ -99,7 +125,15 @@ export function apply(ctx: Context): void {
       webServer: WhaleWebServer
       effect: (factory: () => () => void, label?: string) => void
     }
-    const account = new DeepSeekAccountService()
+    const account = new DeepSeekAccountService({
+      officialBalance: async (client) => {
+        const service = (ctx as unknown as { get(name: string): unknown }).get('deepseekAccount') as
+          | { getBalance?: (client: OfficialAccountClientMetadata) => Promise<OfficialAccountBalance | null> }
+          | undefined
+        if (service === undefined || typeof service.getBalance !== 'function') return null
+        return await service.getBalance(client)
+      },
+    })
     host.effect(
       () => registerDeepSeekAccountRoute(host.webServer, account),
       'dsh-ui-whale: DeepSeek account route',

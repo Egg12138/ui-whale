@@ -52,7 +52,7 @@ function setup(hasWorkspace = true) {
 
 describe('whale client registration', () => {
   it('uses the current slot and Host-backed settings services', () => {
-    expect(inject).toEqual(['slots', 'configForms'])
+    expect(inject).toEqual(['slots', 'configForms', 'remote', 'remote.account'])
     const { ctx, form, captured, component } = setup()
 
     expect(ctx.configForms.get).toHaveBeenCalledWith(WHALE_SETTINGS_NAMESPACE)
@@ -61,6 +61,7 @@ describe('whale client registration', () => {
     expect(captured?.id).toBe('floating-whale')
     expect(component).toBe(Whale)
     expect(captured?.inject().hooks.settings).toBe(form)
+    expect(typeof captured?.inject().loadAccount).toBe('function')
   })
 
   it('starts a new Session through uiWorkspace and persists position atomically', async () => {
