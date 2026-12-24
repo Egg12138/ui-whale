@@ -1,9 +1,10 @@
 {
   "name": "dsh-ui-whale",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DSH web plugin: a draggable floating whale frame overlay with a session-title speech bubble, projection-backed session stats, and durable user-settings preferences",
   "type": "module",
   "license": "MIT",
+  "packageManager": "pnpm@11.28.5",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "exports": {
@@ -15,11 +16,13 @@
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
     },
+    "./locale/*.json": "./locale/*.json",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "^0.3.0-rc.5"
   },
   "dsh": {
     "bundle": {
@@ -27,14 +30,14 @@
     },
     "client": {
       "inject": [
-        "@deepseek-ai/dsh-client-connection",
-        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-api-remotes"
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-settings"
       ],
-      "platform": "web"
+      "platform": "web",
+      "immediately": true
     }
   },
   "files": [
@@ -42,47 +45,43 @@
     "lib/client.js",
     "lib/client.js.map",
     "lib/types/**/*.d.ts",
+    "locale/*.json",
     "src",
     "cordis.patch.yml",
     "README.md"
   ],
   "scripts": {
-    "build": "rm -rf lib && tsc -p tsconfig.build.json && tsdown",
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json && tsdown",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "bundle": "tsdown",
     "watch": "tsdown --watch"
   },
-  "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-host-webserver": "^0.1.0-rc.5",
-    "@deepseek-ai/dsh-settings": "^0.1.0-rc.5",
-    "@deepseek-ai/schemastery": "^3.18.0"
-  },
-  "peerDependenciesMeta": {
-    "@deepseek-ai/cordis": {
-      "optional": true
-    }
-  },
   "dependencies": {
-    "clsx": "^2.0.0"
+    "@deepseek-ai/schemastery": "~3.20.1",
+    "clsx": "^2.1.1"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-api-remotes": "^0.1.0-rc.5",
-    "@deepseek-ai/dsh-client-connection": "^0.1.0-rc.5",
-    "@deepseek-ai/dsh-client-runtime": "^0.1.0-rc.5",
-    "@deepseek-ai/dsh-client-ui-layout": "^0.1.0-rc.5",
-    "@deepseek-ai/dsh-client-ui-settings": "^0.1.0-rc.5",
-    "@deepseek-ai/dsh-client-ui-slots": "^0.1.0-rc.5",
-    "@deepseek-ai/dsh-session-stats": "^0.1.0-rc.5",
-    "@deepseek-ai/dsh-token-meter": "^0.1.0-rc.5",
-    "@types/react": "~18.3.1",
-    "@types/react-dom": "~18.3.1",
-    "lightningcss": "^1.32.0",
-    "react": "^18.2.0",
-    "react-dom": "18.2.0",
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-store": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-layout": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-session": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-settings": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-client-ui-workspace": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-session-stats": "0.3.0-rc.5",
+    "@deepseek-ai/dsh-token-meter": "0.3.0-rc.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "~19.3.2",
+    "@types/react-dom": "~19.3.0",
+    "lightningcss": "^1.33.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsdown": "^0.22.2",
-    "typescript": "^5.6.0",
-    "vitest": "^4.1.8"
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.11"
   }
 }

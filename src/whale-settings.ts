@@ -1,4 +1,11 @@
-/** Whale preferences stored in the Host user-settings document. */
+/**
+ * Whale preferences stored on the Host plugin entry and projected to the
+ * browser through the settings configuration-form mirror.
+ *
+ * `WHALE_SETTINGS_NAMESPACE` is also the profile entry id inserted by
+ * `cordis.patch.yml`; the browser's `configForms` API addresses entries by id.
+ * Keep those two values aligned.
+ */
 
 import z from '@deepseek-ai/schemastery'
 
@@ -26,11 +33,17 @@ export interface WhaleSettings {
   positionTop?: number
 }
 
-/** Durable whale schema; also the wire envelope the browser scope validates against. */
-export const WhaleSettingsSchema: z<WhaleSettings> = z.object({
-  contextAlertThreshold: z.number().min(0).max(1).default(DEFAULT_CONTEXT_ALERT_THRESHOLD),
-  thresholdSeverity: z.number().min(0).max(1).default(DEFAULT_THRESHOLD_SEVERITY),
-  severityHalfLife: z.number().min(0.01).max(1).default(DEFAULT_SEVERITY_HALF_LIFE),
-  positionLeft: z.number().min(0).required(false),
-  positionTop: z.number().min(0).required(false),
+/**
+ * Live Host Config schema. Volatile fields are the only fields that enter the
+ * settings form mirror and change without restarting the Host plugin; the
+ * browser reads them with `ctx.configForms` and writes them through
+ * `configForms.mutate()`. Unsetting either position field restores the
+ * default anchored corner.
+ */
+export const WhaleSettingsSchema = z.object({
+  contextAlertThreshold: z.number().min(0).max(1).default(DEFAULT_CONTEXT_ALERT_THRESHOLD).volatile(),
+  thresholdSeverity: z.number().min(0).max(1).default(DEFAULT_THRESHOLD_SEVERITY).volatile(),
+  severityHalfLife: z.number().min(0.01).max(1).default(DEFAULT_SEVERITY_HALF_LIFE).volatile(),
+  positionLeft: z.number().min(0).required(false).volatile(),
+  positionTop: z.number().min(0).required(false).volatile(),
 })

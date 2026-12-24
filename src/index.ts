@@ -1,8 +1,7 @@
-/** Host registration for the whale's durable user preferences and account route. */
+/** Host registration for the whale's live plugin Config and account route. */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import { settingsNamespace } from '@deepseek-ai/dsh-settings'
 import {
   DEEPSEEK_ACCOUNT_UNAVAILABLE_MESSAGE,
   DeepSeekAccountService,
@@ -12,7 +11,7 @@ import { WHALE_SETTINGS_NAMESPACE, WhaleSettingsSchema } from './whale-settings.
 
 export {
   DEFAULT_CONTEXT_ALERT_THRESHOLD, DEFAULT_SEVERITY_HALF_LIFE, DEFAULT_THRESHOLD_SEVERITY,
-  WHALE_SETTINGS_NAMESPACE, WhaleSettingsSchema,
+  WHALE_SETTINGS_NAMESPACE, WhaleSettingsSchema, WhaleSettingsSchema as Config,
   type WhaleSettings,
 } from './whale-settings.ts'
 export {
@@ -41,6 +40,8 @@ export interface WhaleWebServer {
     kind: 'exact' | 'prefix'
     path: string
     handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+    /** DSH 0.3 authenticates routes by default; the whale keeps that policy explicit. */
+    auth?: 'required'
   }): () => void
 }
 
@@ -64,6 +65,7 @@ export function registerDeepSeekAccountRoute(
   return webServer.register({
     kind: 'exact',
     path: DEEPSEEK_ACCOUNT_ROUTE,
+    auth: 'required',
     handler: async (req, res) => {
       if (req.method !== 'GET') {
         writeAccountJson(res, 405, {
@@ -87,16 +89,11 @@ export function registerDeepSeekAccountRoute(
 }
 
 /**
- * Register the durable whale section when a settings provider exists.
- * @param ctx - Host context whose optional settings service owns the section.
+ * Expose the live whale preferences through the exported `Config` schema and
+ * register the account route when the Web server is available.
+ * @param ctx - Host context whose optional Web server owns the route.
  */
 export function apply(ctx: Context): void {
-  ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.settings.register(
-      settingsNamespace(WHALE_SETTINGS_NAMESPACE),
-      WhaleSettingsSchema,
-    )
-  })
   ctx.inject(['webServer'], (webServerCtx) => {
     const host = webServerCtx as unknown as Context & {
       webServer: WhaleWebServer

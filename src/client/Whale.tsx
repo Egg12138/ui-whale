@@ -1,18 +1,23 @@
 /**
  * The floating whale surface: a draggable, pose-aware overlay entry. Purely
  * presentational — session facts arrive through the framework `useSessions`
- * hook, the New Session action and the durable settings scope through the
- * registrant inject face, and hover hide delay through a component-local
+ * hook, the New Session action and the live Host-backed Config form through
+ * the registrant inject face, and hover hide delay through a component-local
  * timeout. The dragged anchor and the context-severity curve parameters are
- * the only persisted state, both read/written through the settings scope.
+ * the only persisted state, both read/written through `configForms`.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
-import type { SessionProjectionMap, SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type {} from '@deepseek-ai/dsh-session-stats/client'
+import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
+import type { PropsRuntime, InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+// Type-only: pulls the `useSessions` global standard hook merge.
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+// Type-only: pulls the `shell.overlay` SlotMap merge.
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { SessionStatsProjection } from '@deepseek-ai/dsh-session-stats/client'
 import type { ContextPressureProjection, TokenUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
 import {
   ACCOUNT_UNAVAILABLE_MESSAGE,
@@ -25,14 +30,25 @@ import {
   type WhaleSettings,
 } from '../whale-settings.ts'
 
-/** Registrant inject face: the New Session action plus the durable settings scope. */
-export interface WhaleInjected {
-  newSession: () => void
-  settings: SettingsScope<WhaleSettings>
+/** The slice of one Session's projections the whale renders. */
+export interface WhaleProjectionValues {
+  readonly sessionStats?: SessionStatsProjection
+  readonly tokenUsage?: TokenUsageProjection
+  readonly contextPressure?: ContextPressureProjection
 }
 
-/** Composed component props: the shell.overlay runtime share plus the injected face. */
-export type WhaleProps = PropsRuntime<'shell.overlay'> & WhaleInjected
+/** Registrant inject face: navigation/write callbacks plus the live Config form observable. */
+export interface WhaleInjected {
+  newSession: () => void
+  savePosition: (left: number, top: number) => void
+  resetPosition: () => void
+  hooks: {
+    settings: Pick<ConfigForm<WhaleSettings>, 'getSnapshot' | 'subscribe'>
+  }
+}
+
+/** Composed component props: the shell.overlay runtime share plus the injected face (`useSettings`). */
+export type WhaleProps = PropsRuntime<'shell.overlay'> & InjectFace<WhaleInjected>
 
 /** One transient bubble particle spawned when a drag releases. */
 interface Bubble {
@@ -147,7 +163,7 @@ function severityColor(severity: number): string {
  * Returns null while the session has no projection baseline.
  * @param p - the current session's projection values (absent when no session).
  */
-export function deriveSessionStats(p: Readonly<Partial<SessionProjectionMap>> | undefined): WhaleStats | null {
+export function deriveSessionStats(p: WhaleProjectionValues | undefined): WhaleStats | null {
   if (p === undefined) return null
   const stats = p.sessionStats
   const usage = p.tokenUsage
@@ -245,35 +261,25 @@ function ContextPill({ percent, threshold, thresholdSeverity, halfLife }: {
 }
 
 /**
- * Render the draggable whale. Position is persisted through the settings
- * scope (falls back to the anchored corner on first load); `running` drives
- * the active/idle pose.
+ * Render the draggable whale. Position is persisted through the Host-backed
+ * Config form (falling back to the anchored corner on first load); `running`
+ * drives the active/idle pose.
  * @param props - runtime share (`useSessions`) plus the injected `newSession`
- * and `settings` scope.
+ * action, position writers, and `useSettings` hook.
  * @returns the overlay element, or the reveal pill while hidden.
  */
-export function Whale({ useSessions, newSession, settings }: WhaleProps) {
-  const sessionTitle = useSessions((s) => {
-    const id = s.current
-    return id && s.byId[id] ? s.byId[id].displayTitle : undefined
-  })
-  const running = useSessions((s) => {
-    const id = s.current
-    return id && s.byId[id] ? s.byId[id].running : false
-  })
-  const projections = useSessions((s) => {
-    const id = s.current
-    return id && s.byId[id] ? s.byId[id].projectionValues : undefined
-  })
-  const cwd = useSessions((s) => {
-    const id = s.current
-    return id && s.byId[id] ? s.byId[id].cwd : undefined
-  })
+export function Whale({ useSessions, newSession, savePosition, resetPosition, useSettings }: WhaleProps) {
+  // The main Conversation's Session is the catalog row retained by `mainView`.
+  // A root-scoped overlay reads the catalog through `useSessions`; its full
+  // (including summary-excluded) projection values live in `projectionsBySession`.
+  const session = useSessions(s => Object.values(s.byId).find(row => (row.retainedBy.mainView ?? 0) > 0))
+  const sessionTitle = session?.displayTitle
+  const running = session?.running ?? false
+  const sessionId = session?.id
+  const projections = useSessions(s => sessionId === undefined ? undefined : s.projectionsBySession[sessionId]?.values)
+  const cwd = useSessions(s => sessionId === undefined ? undefined : selectSessionDirectory(s, sessionId))
 
-  const settingsSnapshot = useSyncExternalStore(
-    (subscribe) => settings.subscribe(subscribe),
-    () => settings.getSnapshot(),
-  )
+  const settingsSnapshot = useSettings(snapshot => snapshot)
   const prefs = settingsSnapshot.value
   const alertThreshold = prefs?.contextAlertThreshold ?? DEFAULT_CONTEXT_ALERT_THRESHOLD
   const thresholdSeverity = prefs?.thresholdSeverity ?? DEFAULT_THRESHOLD_SEVERITY
@@ -296,19 +302,16 @@ export function Whale({ useSessions, newSession, settings }: WhaleProps) {
   const bubbleSeq = useRef(0)
   const restored = useRef(false)
 
-  // Apply the persisted anchor once, when the settings scope first resolves.
+  // Apply the persisted anchor once, when the Config form first resolves.
   const positionLeft = prefs?.positionLeft
   const positionTop = prefs?.positionTop
   useEffect(() => {
     if (restored.current) return
-    if (positionLeft !== undefined && positionTop !== undefined) {
-      restored.current = true
-      setPos({ x: positionLeft, y: positionTop })
-    } else if (prefs !== undefined) {
-      // The scope resolved with no persisted anchor: stay at the default corner.
-      restored.current = true
-    }
-  }, [positionLeft, positionTop, prefs])
+    if (settingsSnapshot.status === 'loading') return
+    restored.current = true
+    if (positionLeft !== undefined && positionTop !== undefined) setPos({ x: positionLeft, y: positionTop })
+    // Otherwise the form resolved with no persisted anchor: stay at the default corner.
+  }, [positionLeft, positionTop, settingsSnapshot.status])
 
   function clearHide() {
     if (hideTimer.current !== null) {
@@ -369,22 +372,21 @@ export function Whale({ useSessions, newSession, settings }: WhaleProps) {
   function onPointerUp() {
     if (moved && pos !== null) {
       spawnBubbles()
-      void settings.set('positionLeft', Math.round(pos.x))
-      void settings.set('positionTop', Math.round(pos.y))
+      savePosition(Math.round(pos.x), Math.round(pos.y))
     }
     setDrag(null)
     setMoved(false)
   }
   function onDoubleClick() {
     setPos(null)
-    void settings.unset('positionLeft')
-    void settings.unset('positionTop')
+    resetPosition()
   }
 
   if (hidden) {
     return createPortal(
       <button
         type="button"
+        data-window-drag-exclude=""
         className={css.reveal}
         aria-label="Show whale"
         title="Show whale"
@@ -411,6 +413,7 @@ export function Whale({ useSessions, newSession, settings }: WhaleProps) {
 
   return createPortal(
     <div
+      data-window-drag-exclude=""
       className={className}
       style={style}
       onMouseEnter={onEnter}
@@ -453,7 +456,7 @@ export function Whale({ useSessions, newSession, settings }: WhaleProps) {
           ))}
         </div>
       </div>
-      <div className={css.controls} onPointerDown={(e) => { e.stopPropagation() }}>
+      <div className={css.controls} data-window-drag-exclude="" onPointerDown={(e) => { e.stopPropagation() }}>
         <button type="button" className={css.btn} aria-label="New session" title="New session" onClick={newSession}>
           ➕
         </button>

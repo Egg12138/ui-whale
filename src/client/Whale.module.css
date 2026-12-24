@@ -8,7 +8,8 @@
 }
 
 .anchored {
-  left: 32px;
+  /* Leave room for the left stats rail so the default position never clips it. */
+  left: 232px;
   bottom: 100px;
 }
 

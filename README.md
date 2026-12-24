@@ -28,47 +28,77 @@ amount” or “used tokens” values. A missing key, failed request, invalid
 response, or unavailable route displays only the gentle `账户信息暂不可用`
 message and clears any stale amount.
 
+## Compatibility
+
+Version 0.2.0 targets DeepSeek Harness `0.3.0-rc.5` (`engines.dsh:
+^0.3.0-rc.5`). It uses the current Client service APIs — `useSessions` over the
+Session Controller catalog, `uiWorkspace.startSession`, `configForms`, and
+`shell.overlay` — on the React 19 client runtime. The browser bundle is emitted
+with the current Module Loader `{ id, factory, meta }` contract and hands its
+compiled CSS Modules stylesheet to the renderer through
+`meta().stylesheets`.
+
 ## Install
 
 ```sh
 dsh plugin --profile web add dsh-ui-whale@<version>
-# or, for a local checkout:
-dsh plugin --profile web add file:/path/to/dsh-ui-whale
+# or, for a local checkout after `pnpm build`:
+dsh plugin --profile web add file:/path/to/ui-whale
 ```
 
 The package declares `dsh.bundle.patch` (`cordis.patch.yml`), so `dsh plugin`
 reconciles it into `dsh.profile.bundles` automatically — no profile file edits.
+Its bundle row id is `ui-whale`.
 
-## Durable preferences (user-settings)
+## Live preferences (Config + configForms)
 
-The Host half registers the `ui-whale` settings namespace; the browser half
-binds it through `settingsScope` and persists these fields in the user-settings
-document at `~/.dsh/settings.yaml` (hot-reloaded). A commented `ui-whale`
-example block in that file documents the configurable keys:
+The Host entry exports a `Config` schema whose fields are all **volatile**. DSH
+therefore exposes them through its live configuration-form mirror, and changes
+take effect without restarting the Host plugin. The browser binds the shared
+form with `ctx.configForms.get('ui-whale')` and reads it through the slot's
+injected `useSettings` hook.
 
-| field                  | type   | default | meaning                                                        |
-| ---------------------- | ------ | ------- | -------------------------------------------------------------- |
-| `contextAlertThreshold`| number | `0.4`   | context-alert threshold as a fraction of the route capacity    |
-| `thresholdSeverity`    | number | `0.4`   | severity reached exactly at the alert threshold                |
-| `severityHalfLife`     | number | `0.1`   | occupancy fraction past the threshold halving the headroom     |
-| `positionLeft`         | number | unset   | persisted anchor left offset (px); unset = default corner      |
-| `positionTop`          | number | unset   | persisted anchor top offset (px); unset = default corner       |
+| field                   | type   | default | meaning                                                        |
+| ----------------------- | ------ | ------- | -------------------------------------------------------------- |
+| `contextAlertThreshold` | number | `0.4`   | context-alert threshold as a fraction of the route capacity    |
+| `thresholdSeverity`     | number | `0.4`   | severity reached exactly at the alert threshold                |
+| `severityHalfLife`      | number | `0.1`   | occupancy fraction past the threshold halving the headroom     |
+| `positionLeft`          | number | unset   | persisted anchor left offset (px); unset = default corner      |
+| `positionTop`           | number | unset   | persisted anchor top offset (px); unset = default corner       |
 
-The dragged position is written back on drag release; double-clicking the whale
-resets it to the anchored corner (clearing both position fields).
+The dragged position is written back on drag release as one atomic two-field
+`configForms.mutate()` call; double-clicking the whale clears both position
+fields so it returns to the anchored corner. Values can also be set on the
+`ui-whale` entry through the profile's configuration layers. The form
+namespace must stay aligned with the bundle row id in `cordis.patch.yml`.
+
+DSH 0.3 removed the old `settingsScope`/user-settings namespace API. When DSH's
+one-time legacy import finds an earlier `settings.yaml` section named
+`ui-whale`, the matching entry id lets it carry those overrides into this
+entry's Config; otherwise the schema defaults above apply.
 
 ## Account API and Model Experience
 
-The Host registers a same-origin, read-only `GET /whale/api/account` route.
-It returns normalized balance snapshots with `cache-control: no-store`; all
-upstream errors are collapsed to the unavailable state. This request does not
-reach a model or write to the session log.
+The Host registers a same-origin, read-only `GET /whale/api/account` route. In
+DSH 0.3 WebServer routes require an authenticated Peer by default; this route
+keeps that policy explicit (`auth: 'required'`). It returns normalized balance
+snapshots with `cache-control: no-store`; all upstream errors are collapsed to
+the unavailable state. This request does not reach a model or write to the
+session log and never returns the API key or upstream error details.
+
+## Display metadata
+
+The bundle ships English and Chinese Plugin Manager metadata under `locale/`.
+The whale's in-frame copy remains the original mix of Chinese stat labels and
+English accessible control labels.
 
 ## Build
+
+Requires Node.js `^24.22.3 || >=26.13.1` and pnpm 11.
 
 ```sh
 pnpm install
 pnpm test
 pnpm typecheck
-pnpm build   # tsc -p tsconfig.build.json && tsdown
+pnpm build   # clean lib/, emit lib/types, then build Host + Client bundles
 ```

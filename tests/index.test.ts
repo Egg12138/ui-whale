@@ -1,7 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import {
+  Config,
   DEEPSEEK_ACCOUNT_ROUTE,
+  WhaleSettingsSchema,
   inject,
   registerDeepSeekAccountRoute,
 } from '../src/index.ts'
@@ -30,6 +32,7 @@ describe('DeepSeek account route', () => {
       kind: 'exact' | 'prefix'
       path: string
       handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+      auth?: 'required'
     }> = []
     const snapshot: DeepSeekAccountResult = {
       status: 'ok',
@@ -42,9 +45,11 @@ describe('DeepSeek account route', () => {
     }, { getSnapshot: async () => snapshot })
 
     expect(inject).toContain('webServer')
+    expect(Config).toBe(WhaleSettingsSchema)
     expect(routes).toHaveLength(1)
     expect(routes[0]?.kind).toBe('exact')
     expect(routes[0]?.path).toBe(DEEPSEEK_ACCOUNT_ROUTE)
+    expect(routes[0]?.auth).toBe('required')
 
     const res = response()
     await routes[0]?.handler({ method: 'GET' } as IncomingMessage, res)
